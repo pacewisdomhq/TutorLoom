@@ -64,10 +64,12 @@ class TestTeacherDashboard:
         assert resp.data['course_count'] == 1
         assert 'staff_count' not in resp.data
 
-        # 5. Verify other_teacher's dashboard
+        # 5. A colleague's dashboard is refused; other_teacher sees their own
         url = reverse('teacher-dashboard', kwargs={'org_pk': self.org.id, 'teacher_id': other_teacher.id})
+        assert self.client.get(url).status_code == 403
+        self.client.force_authenticate(user=other_teacher)
         resp = self.client.get(url)
-        
+
         assert resp.status_code == 200
         assert resp.data['student_count'] == 1
         assert resp.data['batch_count'] == 1

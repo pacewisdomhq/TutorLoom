@@ -80,7 +80,7 @@ def test_staff_cannot_be_put_in_another_orgs_batch(w):
 
 
 def test_batch_cannot_link_another_orgs_course(w):
-    c = client(w["teacher_b"])
+    c = client(w["admin_b"])
     base = f"/api/organizations/{w['b'].pk}/batches/"
     r = c.post(base, {"name": "B2", "start_date": "2026-01-01", "end_date": "2026-12-31",
                       "courses": [w["course_a"].pk]}, format="json")

@@ -20,13 +20,13 @@ from drf_spectacular.types import OpenApiTypes
 
 from organizations.models import Organization, OrganizationMember, Batch, BatchStudent
 from accounts.models import User
-from organizations.permissions import IsOrgAdmin, IsOrgAdminOrTeacher
+from organizations.permissions import IsOrgAdmin, IsOrgAdminOrTeacher, can_view_teacher_data
 from .models import (
     Course, Module, Chapter, Node, LearningMaterial,
     Assessment, AssignmentSubmission, StudentNodeProgress, Task, Quiz,
     QuizQuestion, QuizOption, TaskSubmission, QuizSubmission,
 )
-from .permissions import IsCourseAdminOrTeacher
+from .permissions import IsCourseAdminOrTeacher, can_manage_course
 from .serializers import (
     CourseSerializer, ModuleSerializer, ChapterSerializer, NodeSerializer,
     LearningMaterialSerializer, TaskSerializer,
@@ -73,15 +73,7 @@ def _submitting_member(user, org_id):
 
 
 def _student_course_access_error_message(user, course, org_id=None):
-    if user.is_superuser:
-        return None
-
-    if OrganizationMember.objects.filter(
-        user=user,
-        organization=course.organization,
-        role__name__in=['org_admin', 'teacher'],
-        is_active=True,
-    ).exists():
+    if can_manage_course(user, course):
         return None
 
     today = timezone.localdate()
@@ -947,10 +939,7 @@ class NodeDetailAPIView(APIView):
     def get(self, request, org_id, course_id, module_id, node_id):
         node = get_object_or_404(Node, id=node_id, module_id=module_id, module__course_id=course_id, module__course__organization_id=org_id)
 
-        is_staff = request.user.is_superuser or IsCourseAdminOrTeacher().has_permission(request, self)
-
-        if is_staff:
-           
+        if can_manage_course(request.user, node.module.course):
             serializer = NodeSerializer(node, context={'request': request})
             return Response(serializer.data)
 
@@ -1603,6 +1592,8 @@ class LearnerProgressAPIView(APIView):
 
         if not teacher_id:
             raise ValidationError({"teacher_id": "This query parameter is required to fetch learner progress."})
+        if not can_view_teacher_data(request.user, org_id, teacher_id):
+            self.permission_denied(request)
 
         enrollments = self._get_filtered_enrollments(org_id, teacher_id, course_id, search, batch_id=batch_id)
         assigned_course_filter = self._get_teacher_assigned_courses(org_id, teacher_id)
@@ -1649,6 +1640,8 @@ class ExportAllLearnersProgressAPIView(LearnerProgressAPIView):
                 teacher_id = str(request.user.id)
             else:
                 raise ValidationError({"teacher_id": "This query parameter is required to fetch learner progress."})
+        if not can_view_teacher_data(request.user, org_id, teacher_id):
+            self.permission_denied(request)
 
         org = get_object_or_404(Organization, id=org_id)
         

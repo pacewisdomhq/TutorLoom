@@ -23,10 +23,10 @@ User = get_user_model()
 TEST_CREDENTIAL = "p"
 
 
-def _member_of(org, email):
+def _member_of(org, email, role_name="teacher"):
     """Create an active member of ``org`` and return the underlying user."""
     user = User.objects.create_user(email, TEST_CREDENTIAL)
-    role, _ = Role.objects.get_or_create(name="student")
+    role, _ = Role.objects.get_or_create(name=role_name)
     OrganizationMember.objects.create(
         user=user, organization=org, role=role, is_active=True
     )
@@ -82,3 +82,27 @@ def test_batch_analytics_returns_metrics_for_own_organization():
 
     assert resp.status_code == 200
     assert resp.data["avg_assignment_score"] == 42.0
+
+
+def test_batch_analytics_is_for_staff_of_the_organization():
+    """Learners and members of other organizations are refused; own staff are not."""
+    org = Organization.objects.create(name="OrgOwn", contact_email="own@o.com")
+    other = Organization.objects.create(name="OrgOther", contact_email="other@o.com")
+    today = datetime.date.today()
+    batch = Batch.objects.create(organization=org, name="Batch", start_date=today, end_date=today)
+    DailyBatchMetrics.objects.create(
+        batch=batch, date=today, avg_assignment_score=42.0, top_drop_off_node_id=3, students_at_risk_count=1,
+    )
+    url = f"/api/organizations/{org.id}/batches/{batch.id}/analytics/"
+    expected = [
+        (_member_of(org, "teacher@own.com"), 200),
+        (_member_of(org, "admin@own.com", "org_admin"), 200),
+        (_member_of(org, "student@own.com", "student"), 403),
+        (_member_of(other, "teacher@other.com"), 403),
+        (_member_of(other, "student@other.com", "student"), 403),
+        (User.objects.create_user("nobody@none.com", TEST_CREDENTIAL), 403),
+    ]
+    for user, code in expected:
+        client = APIClient()
+        client.force_authenticate(user=user)
+        assert client.get(url).status_code == code, user.email

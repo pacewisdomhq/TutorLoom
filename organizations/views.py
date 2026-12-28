@@ -38,7 +38,7 @@ from .serializers import (
     StaffFileBulkUploadSerializer,
     StudentFileBulkUploadSerializer,
 )
-from .permissions import IsSuperAdmin, IsOrgAdmin, IsOrgAdminOrTeacher, IsOrgAdminOrTeacherOrEnrolledStudent
+from .permissions import IsSuperAdmin, IsOrgAdmin, IsOrgAdminOrTeacher, IsOrgAdminOrTeacherOrEnrolledStudent, can_view_teacher_data
 
 NEEDS_MANUAL_REVIEW = 'Needs Manual Review'
 XLSX_EXTENSION = '.xlsx'
@@ -1267,6 +1267,9 @@ class TeacherDashboardAPIView(APIView):
         ]
     )
     def get(self, request, org_pk, teacher_id):
+        if not can_view_teacher_data(request.user, org_pk, teacher_id):
+            self.permission_denied(request)
+
         organization = get_object_or_404(Organization, id=org_pk)
         member = get_object_or_404(
             OrganizationMember, 

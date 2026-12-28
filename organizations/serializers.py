@@ -9,6 +9,7 @@ from .accounts import can_edit_shared_account, can_reinvite
 from accounts.validators import validate_non_dummy_email
 from rbac.models import Role
 from curriculum.models import Course
+from curriculum.permissions import can_manage_course
 
 USER_STATUS_HELP_TEXT = "User account status (pending, reinvited, active, inactive, expired, deleted)"
 
@@ -500,6 +501,15 @@ class BatchSerializer(serializers.ModelSerializer):
             {"id": course.id, "title": course.title}
             for course in obj.courses.all()
         ]
+
+    def validate_courses(self, courses):
+        # A batch gives its teachers rights on its courses, so adding one needs rights on it already.
+        existing = set(self.instance.courses.values_list('id', flat=True)) if self.instance else set()
+        user = self.context['request'].user
+        for course in courses:
+            if course.id not in existing and not can_manage_course(user, course):
+                raise serializers.ValidationError(f"You are not assigned to course {course.id}.")
+        return courses
 
     def create(self, validated_data):
         courses = validated_data.pop("courses", None)

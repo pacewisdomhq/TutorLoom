@@ -40,6 +40,7 @@ def setup(db):
 
     teacher = User.objects.create_user(email="teacher@sub.com", password="password123")
     teacher_member = OrganizationMember.objects.create(user=teacher, organization=org, role=teacher_role)
+    course.teachers.add(teacher)
 
     student = User.objects.create_user(email="student@sub.com", password="password123")
     today = timezone.localdate()

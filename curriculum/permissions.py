@@ -36,17 +36,7 @@ class IsCourseAdminOrTeacher(permissions.BasePermission):
             return True
 
         course = self._resolve_course(obj)
-        if course is None:
-            return False
-
-        # If the course is archived, only org_admin / superuser can access it
-        if course.status == 'Archived':
-            return self._is_org_admin(request.user, course)
-
-        if self._is_org_admin(request.user, course):
-            return True
-
-        return self._is_teacher_assigned_to_course(request.user, course)
+        return course is not None and can_manage_course(request.user, course)
 
     def _resolve_course(self, obj):
         from .models import Course, Module, Chapter, Node
@@ -99,3 +89,16 @@ class IsCourseAdminOrTeacher(permissions.BasePermission):
             if membership.batch.courses.filter(id=course.id).exists():
                 return True
         return False
+
+
+def can_manage_course(user, course):
+    """True for a superuser, an org admin of the course's organization, or a teacher assigned to it."""
+    if user.is_superuser:
+        return True
+
+    permission = IsCourseAdminOrTeacher()
+    if permission._is_org_admin(user, course):
+        return True
+
+    # If the course is archived, only org_admin / superuser can access it
+    return course.status != 'Archived' and permission._is_teacher_assigned_to_course(user, course)
