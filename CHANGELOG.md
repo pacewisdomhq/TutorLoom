@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-28
+
+### Security
+
+- A teacher can no longer add a course they are not assigned to when they create or edit a batch. Before this, adding any course of the organisation to their own batch gave them rights to edit that course and to read and grade its students' work. Batches changed before this release are not undone; see GHSA-r6qv-7xmm-524x for what to check.
+- The learner progress list, its Excel export and the teacher dashboard only accept a teacher's own id. A teacher could send the org admin's id and read or export every learner's progress and submissions. Org admins can still open any teacher's view.
+- The course roadmap no longer returns the correct quiz options until the student has passed the quiz. It returned them after any attempt, even an empty one.
+- A teacher can no longer read the lessons, quiz answers or roadmap of a course unless they are assigned to it or enrolled in it as a learner. An enrolled teacher is treated as a learner, so the quiz answers stay hidden until they pass the quiz. Org admins, superusers and enrolled learners keep their access.
+- Batch analytics now need an org admin or teacher of that organisation. Any signed-in user could read the figures of any organisation's batches.
+- `poetry.lock` now pins Django 6.1.4, pypdf 7.2.0 and svglib 2.5.0, and `package-lock.json` has dompurify 3.5.1, cross-spawn 7.1.2 and minimatch 11.0.10, which fix published vulnerabilities. If you install from `requirements.txt`, rebuild the image with `--no-cache` or upgrade these packages. The file has not changed, so a cached build or an existing environment keeps the versions it has.
+
+### Changed
+
+- A teacher gets a 403 on the lessons and roadmap of an archived course, as with the rest of that course's content. Org admins, superusers and enrolled learners are not affected.
+- Learners can no longer call the batch analytics route. The frontend does not use it.
+
 ## [1.0.7] - 2026-11-26
 
 ### Security
@@ -120,7 +136,8 @@ First stable release of TutorLoom, the open-source learning management system.
 
 - Rate limiting on the login, password reset, and invite endpoints.
 
-[Unreleased]: https://github.com/pacewisdomhq/TutorLoom/compare/v1.0.7...HEAD
+[Unreleased]: https://github.com/pacewisdomhq/TutorLoom/compare/v1.0.8...HEAD
+[1.0.8]: https://github.com/pacewisdomhq/TutorLoom/releases/tag/v1.0.8
 [1.0.7]: https://github.com/pacewisdomhq/TutorLoom/releases/tag/v1.0.7
 [1.0.6]: https://github.com/pacewisdomhq/TutorLoom/releases/tag/v1.0.6
 [1.0.5]: https://github.com/pacewisdomhq/TutorLoom/releases/tag/v1.0.5
