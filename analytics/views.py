@@ -8,7 +8,7 @@ from django.db import models
 from rest_framework import views, response, status, permissions
 from analytics.models import DailyOrgMetrics, DailyBatchMetrics
 from organizations.models import Batch, BatchStudent, Organization, OrganizationMember
-from organizations.permissions import IsOrgAdmin
+from organizations.permissions import IsOrgAdmin, IsOrgAdminOrTeacher
 from gamification.models import GamificationProfile
 from curriculum.models import StudentNodeProgress, Course, Node
 from drf_spectacular.utils import extend_schema
@@ -37,7 +37,7 @@ class AdminDashboardView(views.APIView):
 
 
 class TeacherDashboardView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsOrgAdminOrTeacher]
 
     @extend_schema(summary="Teacher Dashboard Batch Analytics")
     def get(self, request, org_id, batch_id):

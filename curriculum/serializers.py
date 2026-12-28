@@ -9,10 +9,23 @@ from django.db.models import Q
 from rest_framework import serializers
 from drf_spectacular.utils import PolymorphicProxySerializer
 from accounts.models import User
+from .permissions import can_manage_course
 
 INVALID_URL_ERROR = 'Enter a valid URL.'
 DEFAULT_URL_SCHEME = 'https://'
 FALLBACK_URL_SCHEME = 'http' + '://'
+
+def _request_user_manages_course(request, course):
+    """can_manage_course for the signed-in user, worked out once per course and request."""
+    user = getattr(request, 'user', None)
+    if not user or not user.is_authenticated:
+        return False
+    if not hasattr(request, '_managed_courses'):
+        request._managed_courses = {}
+    if course.id not in request._managed_courses:
+        request._managed_courses[course.id] = can_manage_course(user, course)
+    return request._managed_courses[course.id]
+
 
 def _normalize_learning_material_url(url, has_file=False):
     if url is None:
@@ -523,7 +536,7 @@ class NodeSerializer(serializers.ModelSerializer):
 
     def get_quizzes(self, obj):
         user = self._get_request_user()
-        is_staff = self._is_staff_user(user, obj)
+        is_staff = _request_user_manages_course(self.context.get('request'), obj.module.course)
         serialized_quizzes = []
 
         for quiz in obj.quizzes.all():
@@ -537,21 +550,6 @@ class NodeSerializer(serializers.ModelSerializer):
         if not user or not getattr(user, 'is_authenticated', False):
             return None
         return user
-
-    def _is_staff_user(self, user, obj):
-        if not user:
-            return False
-        if user.is_superuser:
-            return True
-
-        org_id = obj.module.course.organization_id
-        from organizations.models import OrganizationMember
-        return OrganizationMember.objects.filter(
-            user=user,
-            organization_id=org_id,
-            role__name__in=['org_admin', 'teacher'],
-            is_active=True
-        ).exists()
 
     def _user_passed_quiz(self, user, quiz):
         if not user:
@@ -1113,29 +1111,16 @@ class RoadmapNodeSerializer(serializers.ModelSerializer):
 
     def get_quizzes(self, obj):
         user = self._get_user()
-        org_id = obj.module.course.organization_id
-        
-        is_staff = False
-        if user and user.is_authenticated:
-            if user.is_superuser:
-                is_staff = True
-            else:
-                from organizations.models import OrganizationMember
-                is_staff = OrganizationMember.objects.filter(
-                    user=user,
-                    organization_id=org_id,
-                    role__name__in=['org_admin', 'teacher'],
-                    is_active=True
-                ).exists()
+        is_staff = _request_user_manages_course(self.context.get('request'), obj.module.course)
 
         quizzes = obj.quizzes.all().order_by('id')
         serialized_quizzes = []
         for quiz in quizzes:
-            has_submitted = False
+            has_passed = False
             if user and user.is_authenticated:
-                has_submitted = QuizSubmission.objects.filter(student=user, quiz=quiz).exists()
+                has_passed = QuizSubmission.objects.filter(student=user, quiz=quiz, passed=True).exists()
             
-            if is_staff or has_submitted:
+            if is_staff or has_passed:
                 serialized_quizzes.append(RoadmapQuizWithAnswersSerializer(quiz, context=self.context).data)
             else:
                 serialized_quizzes.append(RoadmapQuizSerializer(quiz, context=self.context).data)

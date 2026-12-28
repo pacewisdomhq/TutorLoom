@@ -55,6 +55,16 @@ class IsOrgAdmin(permissions.BasePermission):
             is_active=True,
         ).exists()
 
+
+def can_view_teacher_data(user, org_id, teacher_id):
+    """Staff see their own dashboard and learners; only an org admin may ask for someone else's."""
+    if user.is_superuser or str(user.id) == str(teacher_id):
+        return True
+    return OrganizationMember.objects.filter(
+        user=user, organization_id=org_id, role__name="org_admin", is_active=True,
+    ).exists()
+
+
 class IsOrgAdminOrTeacherOrEnrolledStudent(permissions.BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
