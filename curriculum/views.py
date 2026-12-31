@@ -344,10 +344,8 @@ class CourseListCreateAPIView(APIView):
         # Teacher
         if membership and membership.role.name == "teacher":
             teacher_filters = Q(teachers=user)
-            if hasattr(membership, 'batches') and membership.batches.exists():
-                teacher_filters |= Q(id__in=Course.objects.filter(batches__in=membership.batches.all()).values_list('id', flat=True))
-            elif getattr(membership, 'batch', None):
-                teacher_filters |= Q(id__in=membership.batch.courses.values_list('id', flat=True))
+            if membership.course_id:
+                teacher_filters |= Q(id=membership.course_id)
             return courses.filter(status__in=['Published', 'Draft']).filter(teacher_filters).distinct()
             
         # Student / Others
@@ -1386,19 +1384,13 @@ class LearnerProgressAPIView(APIView):
         
         if has_assigned_batches:
             enrollments = enrollments.filter(batch_id__in=assigned_batch_ids)
-            if assigned_course_ids.exists():
-                enrollments = enrollments.filter(
-                    models.Q(course_id__in=assigned_course_ids) |
-                    models.Q(batch__courses__in=assigned_course_ids)
-                )
+        if assigned_course_ids.exists():
+            enrollments = enrollments.filter(
+                models.Q(course_id__in=assigned_course_ids) |
+                models.Q(batch__courses__in=assigned_course_ids)
+            )
         else:
-            if assigned_course_ids.exists():
-                enrollments = enrollments.filter(
-                    models.Q(course_id__in=assigned_course_ids) |
-                    models.Q(batch__courses__in=assigned_course_ids)
-                )
-            else:
-                return enrollments.none()
+            return enrollments.none()
         return enrollments.distinct()
 
     def _get_filtered_enrollments(self, org_id, teacher_id, course_id, search, batch_id=None):
@@ -1507,14 +1499,10 @@ class LearnerProgressAPIView(APIView):
         try:
             member = OrganizationMember.objects.get(organization_id=org_id, user_id=teacher_id, is_active=True)
             if member.role.name != 'org_admin':
-                 assigned = set(Course.objects.filter(organization_id=org_id, teachers=member.user).values_list('id', flat=True))
-                 if hasattr(member, 'batches') and member.batches.exists():
-                     batch_courses_ids = Course.objects.filter(batches__in=member.batches.all()).values_list('id', flat=True)
-                     assigned.update(batch_courses_ids)
-                 elif getattr(member, 'batch_id', None):
-                     batch_courses_ids = Course.objects.filter(batches__id=member.batch_id).values_list('id', flat=True)
-                     assigned.update(batch_courses_ids)
-                 return assigned
+                assigned = set(Course.objects.filter(organization_id=org_id, teachers=member.user).values_list('id', flat=True))
+                if member.course_id:
+                    assigned.add(member.course_id)
+                return assigned
         except OrganizationMember.DoesNotExist:
             pass
         return None

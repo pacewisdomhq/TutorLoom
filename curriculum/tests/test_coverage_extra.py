@@ -74,7 +74,8 @@ def test_teacher_course_filtering_direct_and_batch(api_client, setup_extra_data)
     # Case 2: Teacher has course assigned via ManyToMany (Modern path)
     course2.teachers.add(teacher_user)
     api_client.get(url)
-    # Case 3: Teacher has batch assigned in membership
+    # Case 3: Teacher has batch assigned in membership without explicit course assignment
+    # Implicit batch-to-course access is disabled; courses must be assigned explicitly.
     course1.teachers.clear()
     course2.teachers.clear()
     if hasattr(teacher_member, 'batches'):
@@ -84,7 +85,12 @@ def test_teacher_course_filtering_direct_and_batch(api_client, setup_extra_data)
         teacher_member.save()
     response = api_client.get(url)
     assert response.status_code == status.HTTP_200_OK
-    # batch has course1
+    assert len(response.data['results']) == 0
+
+    # Once explicitly assigned to course1 (legacy membership FK or course.teachers), teacher sees it.
+    course1.teachers.add(teacher_member)
+    response = api_client.get(url)
+    assert response.status_code == status.HTTP_200_OK
     assert len(response.data['results']) == 1
     assert response.data['results'][0]["id"] == course1.id
 

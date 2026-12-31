@@ -423,7 +423,11 @@ class StaffViewSet(viewsets.ModelViewSet):
             
         if batch:
             if hasattr(member, 'batches'):
+                is_new_batch = not member.batches.filter(id=batch.id).exists()
                 member.batches.add(batch)
+                if role.name == 'teacher' and is_new_batch:
+                    for course in batch.courses.all():
+                        course.teachers.add(member)
             else:
                 member.batch = batch
                 member.save()
@@ -1327,13 +1331,9 @@ class TeacherDashboardAPIView(APIView):
         })
 
     def _get_assigned_courses(self, member, organization):
-        course_filters = Q(teachers=member) | Q(teachers__user=member.user)
+        course_filters = Q(teachers=member)
         if member.course_id:
             course_filters |= Q(id=member.course_id)
-        if hasattr(member, 'batches') and member.batches.exists():
-            course_filters |= Q(batches__in=member.batches.all())
-        elif hasattr(member, 'batch_id') and member.batch_id:
-            course_filters |= Q(batches__id=member.batch_id)
         return Course.objects.filter(
             course_filters,
             organization=organization,
@@ -1386,11 +1386,8 @@ class TeacherDashboardAPIView(APIView):
         if show_org_global:
             submission_query = Q(task__node__module__course__organization_id=org_pk)
         else:
-            # Aggregate across all assigned courses
-            course_ids = set(assigned_courses.values_list('id', flat=True))
-            # Also include for courses linked to assigned batches
-            batch_course_ids = set(Course.objects.filter(batches__in=assigned_batches).values_list('id', flat=True))
-            all_course_ids = course_ids | batch_course_ids
+            # Aggregate across explicitly assigned courses only
+            all_course_ids = set(assigned_courses.values_list('id', flat=True))
             
             if not all_course_ids:
                 return 0, []
@@ -1413,9 +1410,7 @@ class TeacherDashboardAPIView(APIView):
             course_qs = Course.objects.filter(organization_id=org_pk)
         else:
             course_ids = set(assigned_courses.values_list('id', flat=True))
-            batch_course_ids = set(Course.objects.filter(batches__in=assigned_batches).values_list('id', flat=True))
-            all_course_ids = course_ids | batch_course_ids
-            course_qs = Course.objects.filter(id__in=all_course_ids)
+            course_qs = Course.objects.filter(id__in=course_ids)
 
         if student_qs is None:
             return 0
