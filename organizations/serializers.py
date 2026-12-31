@@ -331,11 +331,11 @@ class StaffSerializer(serializers.ModelSerializer):
         if not batches:
             return
 
-        if assigned_courses_data:
-            # Explicit list provided
+        if assigned_courses_data is not None:
+            # Explicit list provided (restricts teacher to these courses only)
             target_courses = assigned_courses_data
         else:
-            # Default to all courses in the assigned batches
+            # Default snapshot: assign all courses currently in the selected batches
             target_courses = Course.objects.filter(batches__in=batches).distinct()
             
         for c in target_courses:

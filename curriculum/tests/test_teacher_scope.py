@@ -43,7 +43,9 @@ def s():
             start_date=today - timedelta(days=1), end_date=today + timedelta(days=30),
         )
         batch.courses.add(course)
-        member(f"teacher{n}", "teacher").batches.add(batch)
+        teacher = member(f"teacher{n}", "teacher")
+        teacher.batches.add(batch)
+        course.teachers.add(teacher)
         student = member(f"student{n}", "student")
         BatchStudent.objects.create(batch=batch, student=student)
 
@@ -243,3 +245,91 @@ def test_roadmap_works_out_the_course_permission_once(s, monkeypatch):
     monkeypatch.setattr("curriculum.serializers.can_manage_course", spy)
     assert _client(s, "teacher1").get(_roadmap_url(s, 1)).status_code == 200
     assert calls == [s.courses[1].pk]
+
+
+# ── Explicit course assignment vs newly added batch courses ──────────────────
+
+def test_new_course_added_to_batch_is_not_auto_assigned_to_existing_teacher(s):
+    admin = _client(s, "admin")
+    teacher = _client(s, "teacher1")
+    new_course = Course.objects.create(organization=s.org, title="New Later Course", status="Published")
+    new_node = Node.objects.create(module=Module.objects.create(course=new_course, title="M"), title="N")
+
+    # Admin adds a new course to Batch 1 after teacher1 was already assigned to Batch 1.
+    res = admin.patch(_batch_url(s, 1), {"courses": _pks(s, 1) + [new_course.pk]}, format="json")
+    assert res.status_code == 200
+    assert new_course in s.batches[1].courses.all()
+
+    # Teacher1 does NOT automatically gain access to the newly added course.
+    new_course_url = f"/api/organizations/{s.org.pk}/courses/{new_course.pk}/"
+    assert not can_manage_course(s.users["teacher1"], new_course)
+    assert teacher.get(f"{new_course_url}roadmap/").status_code == 403
+    assert teacher.get(f"{new_course_url}modules/{new_node.module_id}/nodes/{new_node.pk}/").status_code == 403
+    assert teacher.patch(new_course_url, {"title": "Hacked"}, format="json").status_code == 403
+
+    # Course list for teacher1 excludes the newly added course.
+    list_data = teacher.get(f"/api/organizations/{s.org.pk}/courses/").data
+    items = list_data["results"] if isinstance(list_data, dict) else list_data
+    course_ids = [c["id"] for c in items]
+    assert s.courses[1].pk in course_ids
+    assert new_course.pk not in course_ids
+
+    # Once the admin manually assigns the new course to teacher1, access works.
+    assign_res = admin.patch(
+        f"/api/organizations/{s.org.pk}/staff/{s.members['teacher1'].pk}/",
+        {"batches": [s.batches[1].pk], "assigned_courses": _pks(s, 1) + [new_course.pk]},
+        format="json",
+    )
+    assert assign_res.status_code == 200
+    assert can_manage_course(s.users["teacher1"], new_course)
+    assert teacher.get(f"{new_course_url}roadmap/").status_code == 200
+
+
+def test_teacher_assigned_specific_course_in_batch_cannot_access_other_batch_course(s):
+    admin = _client(s, "admin")
+    teacher = _client(s, "teacher1")
+    extra_course = Course.objects.create(organization=s.org, title="Extra Batch Course", status="Published")
+    s.batches[1].courses.add(extra_course)
+
+    # Assign teacher1 to Batch 1 with ONLY Course 1.
+    res = admin.patch(
+        f"/api/organizations/{s.org.pk}/staff/{s.members['teacher1'].pk}/",
+        {"batches": [s.batches[1].pk], "assigned_courses": [s.courses[1].pk]},
+        format="json",
+    )
+    assert res.status_code == 200
+    assert can_manage_course(s.users["teacher1"], s.courses[1])
+    assert not can_manage_course(s.users["teacher1"], extra_course)
+    assert teacher.get(f"/api/organizations/{s.org.pk}/courses/{extra_course.pk}/roadmap/").status_code == 403
+
+
+def test_multi_org_user_roles_and_deletion_stay_isolated(s):
+    org_b = Organization.objects.create(name="Org B", slug="org-b")
+    student_role = Role.objects.get_or_create(name="student")[0]
+    today = timezone.localdate()
+    course_b = Course.objects.create(organization=org_b, title="Org B Course", status="Published")
+    batch_b = Batch.objects.create(
+        organization=org_b, name="Batch B",
+        start_date=today - timedelta(days=1), end_date=today + timedelta(days=30),
+    )
+    batch_b.courses.add(course_b)
+
+    # teacher1 in Scope Org is ONLY a student in Org B.
+    member_b = OrganizationMember.objects.create(organization=org_b, user=s.users["teacher1"], role=student_role)
+    BatchStudent.objects.create(batch=batch_b, student=member_b)
+
+    dual_client = _client(s, "teacher1")
+    # Has teacher rights on their assigned course in Scope Org.
+    assert dual_client.get(_roadmap_url(s, 1)).status_code == 200
+    # Has NO teacher/staff rights in Org B.
+    assert dual_client.patch(f"/api/organizations/{org_b.pk}/courses/{course_b.pk}/", {"title": "Nope"}, format="json").status_code == 403
+    assert dual_client.get(f"/api/organizations/{org_b.pk}/batches/").status_code == 403
+    # Still has learner access in Org B.
+    assert dual_client.get(f"/api/organizations/{org_b.pk}/courses/{course_b.pk}/roadmap/").status_code == 200
+
+    # Removing them from Scope Org does NOT remove or deactivate them in Org B.
+    del_res = _client(s, "admin").delete(f"/api/organizations/{s.org.pk}/staff/{s.members['teacher1'].pk}/")
+    assert del_res.status_code == 204
+    assert OrganizationMember.objects.filter(pk=member_b.pk, is_active=True, is_deleted=False).exists()
+    assert User.objects.get(pk=s.users["teacher1"].pk).is_active is True
+    assert dual_client.get(f"/api/organizations/{org_b.pk}/courses/{course_b.pk}/roadmap/").status_code == 200

@@ -59,20 +59,12 @@ class IsCourseAdminOrTeacher(permissions.BasePermission):
         ).exists()
 
     def _is_teacher_assigned_to_course(self, user, course):
-        if hasattr(OrganizationMember, 'batches'):
-            membership = OrganizationMember.objects.prefetch_related('batches').filter(
-                user=user,
-                organization=course.organization,
-                role__name="teacher",
-                is_active=True
-            ).first()
-        else:
-            membership = OrganizationMember.objects.select_related('batch').filter(
-                user=user,
-                organization=course.organization,
-                role__name="teacher",
-                is_active=True
-            ).first()
+        membership = OrganizationMember.objects.filter(
+            user=user,
+            organization=course.organization,
+            role__name="teacher",
+            is_active=True
+        ).first()
 
         if not membership:
             return False
@@ -81,13 +73,7 @@ class IsCourseAdminOrTeacher(permissions.BasePermission):
             return True
         if membership.course_id == course.id:
             return True
-            
-        if hasattr(membership, 'batches') and membership.batches.exists():
-            if membership.batches.filter(courses=course).exists():
-                return True
-        elif hasattr(membership, 'batch') and membership.batch:
-            if membership.batch.courses.filter(id=course.id).exists():
-                return True
+
         return False
 
 
